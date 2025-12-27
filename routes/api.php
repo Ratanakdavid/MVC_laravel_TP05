@@ -1,27 +1,42 @@
 <?php
 
-use App\Http\Controllers\CategoriesController;
-use App\Http\Controllers\ProductController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Auth;
+use App\Models\Categories;
 
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
+Route::post('/login', function (Request $request) {
+    $request->validate([
+        'email' => 'required|email',
+        'password' => 'required'
+    ]);
 
-// Category Routes
-Route::get('/categories', [CategoriesController::class, 'index']);
-Route::post('/categories', [CategoriesController::class, 'store']);
-Route::get('/categories/{categoryId}', [CategoriesController::class, 'show']);
-Route::patch('/categories/{categoryId}', [CategoriesController::class, 'update']);
-Route::delete('/categories/{categoryId}', [CategoriesController::class, 'destroy']);
+    if (!Auth::attempt($request->only('email', 'password'))) {
+        return response()->json(['message' => 'Invalid credentials'], 401);
+    }
 
-// Product Routes
-Route::get('/products', [ProductController::class, 'index']);
-Route::post('/products', [ProductController::class, 'store']);
-Route::get('/products/{productId}', [ProductController::class, 'show']);
-Route::patch('/products/{productId}', [ProductController::class, 'update']);
-Route::delete('/products/{productId}', [ProductController::class, 'destroy']);
+    $user = $request->user();
+    $token = $user->createToken('mobile')->accessToken;
 
-// Get all products by category
-Route::get('/categories/{categoryId}/products', [CategoriesController::class, 'products']);
+    return response()->json(['token' => $token]);
+});
+
+Route::middleware('auth:api')->group(function () {
+    Route::get('/me', function(Request $request){
+        return $request->user()->load('roles');
+    });
+
+    // Products create — only for manager/admin
+    Route::post('/products', function(Request $request){
+        $user = $request->user();
+        abort_unless($user->can('products.create'), 403, 'Unauthorized');
+        return response()->json(['message' => 'Product created']);
+    });
+
+    // Categories status update — only staff assigned
+    Route::patch('/categories/{category}/status', function(Request $request, App\Models\Categories $category){
+        $user = $request->user();
+        $user->authorize('updateStatus', $category); // Policy check
+        return response()->json(['message' => 'Status updated']);
+    });
+});
