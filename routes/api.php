@@ -3,7 +3,9 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Auth;
-use App\Models\Categories;
+
+use App\Models\Category; 
+
 
 Route::post('/login', function (Request $request) {
     $request->validate([
@@ -15,28 +17,45 @@ Route::post('/login', function (Request $request) {
         return response()->json(['message' => 'Invalid credentials'], 401);
     }
 
-    $user = $request->user();
+    $user = Auth::user();
+   
     $token = $user->createToken('mobile')->accessToken;
 
-    return response()->json(['token' => $token]);
+    return response()->json([
+        'token' => $token,
+        'user' => $user->load('roles')
+    ]);
 });
 
+
 Route::middleware('auth:api')->group(function () {
+    
+  
     Route::get('/me', function(Request $request){
-        return $request->user()->load('roles');
+        return $request->user()->load('roles.permissions');
     });
 
-    // Products create — only for manager/admin
+    
     Route::post('/products', function(Request $request){
-        $user = $request->user();
-        abort_unless($user->can('products.create'), 403, 'Unauthorized');
-        return response()->json(['message' => 'Product created']);
+     
+        if ($request->user()->cannot('products.create')) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        
+        return response()->json(['message' => 'Product created successfully']);
     });
 
-    // Categories status update — only staff assigned
-    Route::patch('/categories/{category}/status', function(Request $request, App\Models\Categories $category){
-        $user = $request->user();
-        $user->authorize('updateStatus', $category); // Policy check
-        return response()->json(['message' => 'Status updated']);
+ 
+    Route::patch('/categories/{category}/status', function(Request $request, Category $category){
+       
+        if (!\Illuminate\Support\Facades\Gate::allows('updateStatus', $category)) {
+            return response()->json(['message' => 'You are not assigned to this category'], 403);
+        }
+
+        $request->validate(['status' => 'required|string']);
+        
+        $category->update(['status' => $request->status]);
+
+        return response()->json(['message' => 'Status updated successfully']);
     });
 });
